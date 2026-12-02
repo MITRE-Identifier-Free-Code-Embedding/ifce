@@ -54,6 +54,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Kernel ELF-to-source dataset extraction (no GPU dependencies).
+extract = [
+    "pyelftools>=0.32,<0.34",
+    "tree-sitter>=0.25,<0.26",
+    "tree-sitter-c>=0.24,<0.25",
+]
 # Distributed / quantized training (requires a CUDA toolchain).
 train = [
     "accelerate>=1.12.0",
@@ -69,7 +75,7 @@ eval = [
     "openai>=1.40",
 ]
 all = [
-    "identifier-free-code-embedding[train,serve,eval]",
+    "identifier-free-code-embedding[train,serve,eval,extract]",
 ]
 
 [project.scripts]
