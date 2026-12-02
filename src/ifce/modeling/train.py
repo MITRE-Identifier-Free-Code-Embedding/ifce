@@ -15,6 +15,13 @@ from ifce.modeling.losses import build_loss
 from ifce.paths import CHECKPOINTS_DIR
 
 
+def non_negative_int(value):
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or greater, got {number}")
+    return number
+
+
 def arg_parse():
     parser = argparse.ArgumentParser(
         description="Conduct Assemblage training.",
@@ -90,8 +97,25 @@ def arg_parse():
         "faster; lower it if you hit OOM.",
     )
 
+    parser.add_argument(
+        "--max_eval_samples",
+        default=2000,
+        type=non_negative_int,
+        help="Evaluation runs every 10 steps, so cap the validation split at this "
+        "many rows using a seeded, deterministic subsample (0 keeps the full split).",
+    )
+
     args = parser.parse_args()
     return args
+
+
+def subsample_validation(val_ds, max_samples, seed):
+    """Return a seeded subsample of at most max_samples rows (None or 0: no cap)."""
+    if max_samples is not None and max_samples < 0:
+        raise ValueError(f"max_eval_samples must be 0 or greater, got {max_samples}")
+    if not max_samples or len(val_ds) <= max_samples:
+        return val_ds
+    return val_ds.shuffle(seed=seed).select(range(max_samples))
 
 
 def train(
@@ -106,6 +130,7 @@ def train(
     curvature: float = 0.1,
     max_seq_length: int = 2048,
     loss_mini_batch_size: int = 16,
+    max_eval_samples: int | None = 2000,
 ):
 
     # Seed everything for reproducible data splits and training. Note that GPU /
@@ -122,10 +147,14 @@ def train(
     tokenizer = AutoTokenizer.from_pretrained(model_name)
 
     # Data init
-    ds = load_from_disk(ds_path)["train"]
-    ds = ds.rename_columns(
-        {"decompilation": "anchor", "source": "positive"}
-    ).remove_columns("summary")  # may use this later
+    ds = load_from_disk(ds_path)
+    if "validation" in ds:
+        train_ds, val_ds = ds["train"], ds["validation"]
+    else:
+        split_ds = ds["train"].train_test_split(test_size=0.01, seed=seed)
+        train_ds, val_ds = split_ds["train"], split_ds["test"]
+
+    val_ds = subsample_validation(val_ds, max_eval_samples, seed)
 
     half_length = int(
         round(model.max_seq_length / 2)
@@ -138,16 +167,18 @@ def train(
             skip_special_tokens=True,
         )
 
-    ds = ds.map(
-        lambda x: {
-            "anchor": encode_decode(x["anchor"]),
-            "positive": encode_decode(x["positive"]),
-        }
-    )  # not totally convinced the data is getting truncated, so we do it manually.
+    def prepare(dataset):
+        pairs = dataset.select_columns(["decompilation", "source"]).rename_columns(
+            {"decompilation": "anchor", "source": "positive"}
+        )
+        return pairs.map(
+            lambda pair: {
+                "anchor": encode_decode(pair["anchor"]),
+                "positive": encode_decode(pair["positive"]),
+            }
+        )
 
-    ds = ds.select_columns(["anchor", "positive"])
-    split_ds = ds.train_test_split(test_size=0.01, seed=seed)
-    train_ds, val_ds = split_ds["train"], split_ds["test"]
+    train_ds, val_ds = prepare(train_ds), prepare(val_ds)
 
     eval_batch_size = max(int(batch_size / 16), 1)  # just to be safe
 
@@ -216,6 +247,7 @@ def main():
         curvature=args.curvature,
         max_seq_length=args.max_seq_length,
         loss_mini_batch_size=args.loss_mini_batch_size,
+        max_eval_samples=args.max_eval_samples,
     )
 
 

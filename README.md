@@ -39,6 +39,7 @@ install stays lightweight. Install the ones you need:
 | `train`    | `accelerate`, `deepspeed`, `bitsandbytes`, `tensorboard` (distributed/quantized training) |
 | `serve`    | `vllm` (high-throughput inference)                    |
 | `eval`     | `flagembedding`, `openai` (extra evaluation backends) |
+| `extract`  | `pyelftools`, `tree-sitter`, `tree-sitter-c` (kernel ELF-to-source mapping) |
 | `all`      | everything above                                      |
 
 ```bash
@@ -47,6 +48,9 @@ uv sync --extra train --extra serve --extra eval
 ```
 
 ## Data
+
+See the [ARM32 Linux kernel dataset guide](docs/kernel-dataset.md) for the
+40-build matrix and the workflow from kernel builds through training.
 
 Download the Signsrch signature database into `data/`:
 
